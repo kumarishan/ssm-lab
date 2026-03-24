@@ -1,0 +1,103 @@
+version: 1
+
+data_sources:
+  tinystories-default:
+    kind: tinystories
+    args:
+      dataset-id: roneneldan/TinyStories
+      train-split: train
+      val-split: validation
+      max-train-stories: 20000
+      max-val-stories: 2000
+
+  tinystories-debug:
+    kind: tinystories
+    args:
+      dataset-id: roneneldan/TinyStories
+      train-split: train
+      val-split: validation
+      max-train-stories: 2000
+      max-val-stories: 200
+
+models:
+  mamba3-1b-a1b2:
+    shared_args:
+      architecture: mamba3
+      d-model: 160
+      n-layers: 5
+      head-dim: 16
+      state-dim: 16
+      mimo-rank: 2
+    tasks:
+      pretrain:
+        module: ssmlab.mamba.pretrain
+        data_source: tinystories-default
+        args:
+          tokenizer: byte
+          seq-len: 256
+          batch-size: 16
+          log-every: 10
+          output-dir: runs/tinystories_mamba3_1m
+      train:
+        module: ssmlab.mamba.train
+        args:
+          tokenizer: byte
+          init-checkpoint: runs/tinystories_mamba3_1m/best.pt
+          output-dir: runs/spo_mamba3_1m_ft
+      infer:
+        module: ssmlab.mamba.infer
+        include_model_args: false
+        args:
+          checkpoint: runs/spo_mamba3_1m_ft/best.pt
+
+  mamba3-1b-a1b2-debug:
+    shared_args:
+      architecture: mamba3
+      d-model: 160
+      n-layers: 5
+      head-dim: 16
+      state-dim: 16
+      mimo-rank: 2
+    tasks:
+      pretrain:
+        module: ssmlab.mamba.pretrain
+        data_source: tinystories-debug
+        args:
+          tokenizer: byte
+          seq-len: 128
+          batch-size: 8
+          log-every: 5
+          output-dir: runs/tinystories_mamba3_debug
+      train:
+        module: ssmlab.mamba.train
+        args:
+          tokenizer: byte
+          init-checkpoint: runs/tinystories_mamba3_debug/best.pt
+          train-size: 1024
+          val-size: 128
+          test-size: 128
+          output-dir: runs/spo_mamba3_debug_ft
+      infer:
+        module: ssmlab.mamba.infer
+        include_model_args: false
+        args:
+          checkpoint: runs/spo_mamba3_debug_ft/best.pt
+
+targets:
+  local:
+    kind: local
+    device: cpu
+
+  gpu-box:
+    kind: ssh
+    host: root@example.com
+    port: 22
+    remote_dir: /workspace/ssm
+    bootstrap_python: python3
+    python_bin: python
+    venv_dir: /workspace/ssm/.venv
+    device: cuda
+    detach: true
+    log_file: runs/remote-gpu.log
+    pid_file: runs/remote-gpu.pid
+    torch_spec: torch==2.6.0
